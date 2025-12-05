@@ -1,0 +1,98 @@
+{{/* MPE Private-AI SaaS Platform - ConfigMap Template */}}
+{{- $fullName := include "mpe-private-ai.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-config
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mpe-private-ai.labels" . | nindent 4 }}
+data:
+  {{- if eq .Values.component "control-plane" }}
+  config.yaml: |
+    server:
+      host: "0.0.0.0"
+      port: 8000
+      workers: 4
+    
+    database:
+      pool_min: 5
+      pool_max: 20
+      timeout: 30
+    
+    redis:
+      pool_size: 10
+      timeout: 5
+    
+    jwt:
+      algorithm: "HS256"
+      expire_minutes: 30
+    
+    logging:
+      level: "INFO"
+      format: "json"
+      
+  {{- else if eq .Values.component "inference-server" }}
+  config.yaml: |
+    server:
+      host: "0.0.0.0"
+      port: 8002
+      workers: 4
+    
+    enclave:
+      timeout: 60
+      max_retries: 3
+      retry_delay: 1
+    
+    rate_limiting:
+      requests_per_minute: 100
+      burst_size: 20
+      
+  {{- else if eq .Values.component "audit-service" }}
+  config.yaml: |
+    server:
+      host: "0.0.0.0"
+      port: 8003
+      workers: 2
+    
+    audit:
+      batch_size: 100
+      flush_interval: 30
+      retention_days: 2557
+    
+    compliance:
+      gdpr_enabled: true
+      hipaa_enabled: false
+      sox_enabled: false
+      
+  {{- else if eq .Values.component "enclave-runtime" }}
+  enclave.toml: |
+    [enclave]
+    memory_limit = 8388608  # 8MB
+    max_inference_time = 30
+    attestation_required = true
+    
+    [security]
+    mTLS_enabled = true
+    cipher_suites = ["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]
+    
+    [logging]
+    level = "INFO"
+    tamper_evident = true
+    
+  {{- else if eq .Values.component "connector-agent" }}
+  agent.yaml: |
+    server:
+      socket_path: "/var/run/mpe-agent/inference.sock"
+      max_payload_size: 10485760  # 10MB
+    
+    encryption:
+      algorithm: "AES-256-GCM"
+      iterations: 100000
+      key_length: 32
+    
+    attestation:
+      timeout: 30
+      retry_interval: 5
+      
+  {{- end }}

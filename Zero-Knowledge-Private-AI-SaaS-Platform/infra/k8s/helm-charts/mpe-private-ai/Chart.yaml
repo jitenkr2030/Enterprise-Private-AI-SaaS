@@ -1,0 +1,17 @@
+apiVersion: v2
+name: mpe-private-ai
+description: Enterprise Private-AI SaaS Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - private-ai
+  - enclave
+  - secure-inference
+  - tee
+home: https://privateai.cloud
+sources:
+  - https://github.com/mpe-ai/private-ai-platform
+maintainers:
+  - name: MPE AI Team
+    email: ops@privateai.cloud

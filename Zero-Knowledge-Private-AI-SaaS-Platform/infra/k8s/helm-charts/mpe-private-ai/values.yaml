@@ -1,0 +1,360 @@
+# MPE Private-AI SaaS Platform Helm Chart Values
+# Production-grade configuration for enterprise deployment
+
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: "gp3"
+
+# Control Plane Configuration
+controlPlane:
+  enabled: true
+  replicaCount: 3
+  
+  image:
+    repository: mpe-ai/control-plane
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 8000
+  
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+      cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    hosts:
+      - host: api.privateai.local
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: control-plane-tls
+        hosts:
+          - api.privateai.local
+  
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+    requests:
+      cpu: 500m
+      memory: 1Gi
+  
+  env:
+    DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD}@postgres.mpe-ai.svc.cluster.local:5432/mpe_ai"
+    REDIS_URL: "redis://redis.mpe-ai.svc.cluster.local:6379/0"
+    JWT_SECRET_KEY: "${JWT_SECRET_KEY}"
+    VAULT_ADDR: "http://vault.mpe-ai.svc.cluster.local:8200"
+    ENVIRONMENT: "production"
+  
+  nodeSelector:
+    Component: "control-plane"
+  
+  tolerations: []
+  
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+              - mpe-private-ai
+            - key: app.kubernetes.io/component
+              operator: In
+              values:
+              - control-plane
+          topologyKey: kubernetes.io/hostname
+
+# Inference Server Configuration
+inferenceServer:
+  enabled: true
+  replicaCount: 5
+  
+  image:
+    repository: mpe-ai/inference-server
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 8002
+  
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 4Gi
+    requests:
+      cpu: 1000m
+      memory: 2Gi
+  
+  env:
+    DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD}@postgres.mpe-ai.svc.cluster.local:5432/mpe_ai"
+    REDIS_URL: "redis://redis.mpe-ai.svc.cluster.local:6379/0"
+    ENCLAVE_HOST: "enclave-runtime-service"
+    ENCLAVE_PORT: "8001"
+    VAULT_ADDR: "http://vault.mpe-ai.svc.cluster.local:8200"
+  
+  nodeSelector:
+    Component: "inference-server"
+  
+  tolerations:
+  - key: "mpe.ai/component"
+    operator: "Equal"
+    value: "enclave-runtime"
+    effect: "NoSchedule"
+
+# Audit Service Configuration
+auditService:
+  enabled: true
+  replicaCount: 2
+  
+  image:
+    repository: mpe-ai/audit-service
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 8003
+  
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+    requests:
+      cpu: 200m
+      memory: 512Mi
+  
+  env:
+    DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD}@postgres.mpe-ai.svc.cluster.local:5432/mpe_ai"
+    REDIS_URL: "redis://redis.mpe-ai.svc.cluster.local:6379/0"
+    AWS_REGION: "us-east-1"
+    AUDIT_S3_BUCKET: "mpe-ai-audit-logs"
+    KMS_KEY_ID: "${KMS_KEY_ID}"
+    COMPLIANCE_LEVEL: "standard"
+  
+  nodeSelector:
+    Component: "audit-service"
+  
+  tolerations: []
+
+# Enclave Runtime Configuration (as DaemonSet)
+enclaveRuntime:
+  enabled: true
+  
+  image:
+    repository: mpe-ai/enclave-runtime
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 8001
+    targetPort: 8001
+  
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 8Gi
+    requests:
+      cpu: 1000m
+      memory: 4Gi
+  
+  # Enclave runtime runs as DaemonSet on all enclave nodes
+  nodeSelector:
+    Component: "enclave-runtime"
+  
+  tolerations:
+  - key: "mpe.ai/component"
+    operator: "Equal"
+    value: "enclave-runtime"
+    effect: "NoSchedule"
+
+# Database Configuration
+postgresql:
+  enabled: true
+  auth:
+    postgresPassword: "${POSTGRES_PASSWORD}"
+    database: "mpe_ai"
+    username: "postgres"
+  
+  primary:
+    persistence:
+      enabled: true
+      size: 100Gi
+      storageClass: "gp3"
+  
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+  
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 4Gi
+    requests:
+      cpu: 1000m
+      memory: 2Gi
+
+# Redis Configuration
+redis:
+  enabled: true
+  
+  auth:
+    enabled: true
+    password: "${REDIS_PASSWORD}"
+  
+  master:
+    persistence:
+      enabled: true
+      size: 20Gi
+      storageClass: "gp3"
+  
+  replica:
+    replicaCount: 2
+    persistence:
+      enabled: true
+      size: 20Gi
+      storageClass: "gp3"
+  
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+# Vault Configuration (for secrets management)
+vault:
+  enabled: true
+  
+  server:
+    image:
+      repository: hashicorp/vault
+      tag: "1.15.0"
+    
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+      requests:
+        cpu: 500m
+        memory: 1Gi
+    
+    persistence:
+      enabled: true
+      size: 20Gi
+      storageClass: "gp3"
+    
+    dataStorage:
+      enabled: true
+      size: 20Gi
+      storageClass: "gp3"
+
+# Monitoring and Observability
+monitoring:
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+  
+  grafana:
+    enabled: true
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+        - name: 'default'
+          orgId: 1
+          folder: ''
+          type: file
+          disableDeletion: false
+          updateIntervalSeconds: 10
+          allowUiUpdates: true
+          options:
+            path: /var/lib/grafana/dashboards/default
+  
+  jaeger:
+    enabled: true
+    agent:
+      image:
+        jaeger-agent:
+          repository: jaegertracing/jaeger-agent
+          tag: latest
+
+# Security Configuration
+security:
+  networkPolicies:
+    enabled: true
+  
+  podSecurityPolicies:
+    enabled: true
+  
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+# Autoscaling Configuration
+autoscaling:
+  controlPlane:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  
+  inferenceServer:
+    enabled: true
+    minReplicas: 5
+    maxReplicas: 50
+    targetCPUUtilizationPercentage: 70
+  
+  auditService:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+
+# Service Mesh Configuration (optional)
+istio:
+  enabled: false
+  injection: true
+  mtls:
+    enabled: true
+
+# Backup and Disaster Recovery
+backup:
+  enabled: true
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  retention: "30d"
+  
+  postgresql:
+    enabled: true
+    schedule: "0 1 * * *"
+    retention: "30d"
+  
+  redis:
+    enabled: true
+    schedule: "0 3 * * *"
+    retention: "7d"
+
+# Cost Optimization
+costOptimization:
+  spotInstances:
+    enabled: true
+    percentage: 80  # Use spot instances for 80% of workloads
+  
+  rightSizing:
+    enabled: true
+    suggestions: true

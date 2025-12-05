@@ -1,0 +1,51 @@
+{{/* MPE Private-AI SaaS Platform - Network Policy Template */}}
+{{- if .Values.networkPolicy.enabled -}}
+{{- $fullName := include "mpe-private-ai.fullname" . -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullName }}-{{ .Values.component }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mpe-private-ai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: {{ .Values.component }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "mpe-private-ai.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: {{ .Values.component }}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  {{- if .Values.networkPolicy.ingress }}
+  {{- toYaml .Values.networkPolicy.ingress | nindent 2 }}
+  {{- else }}
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: {{ .Release.Namespace }}
+    - podSelector:
+        matchLabels:
+          {{- include "mpe-private-ai.selectorLabels" . | nindent 10 }}
+          app.kubernetes.io/component: {{ .Values.component }}
+    ports:
+    - protocol: TCP
+      port: {{ .Values.service.targetPort }}
+  {{- end }}
+  egress:
+  {{- if .Values.networkPolicy.egress }}
+  {{- toYaml .Values.networkPolicy.egress | nindent 2 }}
+  {{- else }}
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53
+    - protocol: UDP
+      port: 53
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+  {{- end }}
+{{- end }}

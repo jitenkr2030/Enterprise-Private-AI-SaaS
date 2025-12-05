@@ -1,0 +1,36 @@
+[package]
+name = "enclave-runtime"
+version = "1.0.0"
+edition = "2021"
+authors = ["MPE AI Team"]
+description = "Rust-based TEE runtime for secure inference processing"
+license = "MIT"
+repository = "https://github.com/mpe-ai/private-ai-platform"
+
+[dependencies]
+aes-gcm = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+base64 = "0.21"
+rand = "0.8"
+tokio = { version = "1.0", features = ["full"] }
+tonic = "0.10"
+prost = "0.12"
+prost-types = "0.12"
+uuid = { version = "1.0", features = ["v4", "serde"] }
+log = "0.4"
+env_logger = "0.10"
+
+[build-dependencies]
+tonic-build = "0.10"
+
+[features]
+default = ["tls"]
+tls = ["tonic/tls"]
+nitro = []
+sgx = []
+
+[[bin]]
+name = "enclave-runtime"
+path = "src/main.rs"

@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User model for authentication and user management
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  name          String?
+  passwordHash  String
+  role          UserRole @default(DEVELOPER)
+  status        UserStatus @default(ACTIVE)
+  tenantId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  tenant        Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  apiKeys       ApiKey[]
+  sessions      Session[]
+  usageRecords  UsageRecord[]
+  
+  @@map("users")
+}
+
+// Tenant model for multi-tenancy
+model Tenant {
+  id                  String      @id @default(cuid())
+  name                String
+  slug                String      @unique
+  domain              String?
+  status              TenantStatus @default(ACTIVE)
+  complianceRequirements String      // JSON string of compliance requirements (GDPR, SOC2, etc.)
+  region              String      // AWS region, GCP region, etc.
+  maxApiKeys          Int         @default(5)
+  maxUsers            Int         @default(10)
+  monthlyQuota        Int         @default(10000) // Monthly inference quota
+  pricingPlan         PricingPlan @default(FREE)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  
+  // Relations
+  users               User[]
+  apiKeys             ApiKey[]
+  usageRecords        UsageRecord[]
+  subscriptions       Subscription[]
+  invoices            Invoice[]
+  
+  @@map("tenants")
+}
+
+// API Key model for API access
+model ApiKey {
+  id          String      @id @default(cuid())
+  name        String
+  key         String      @unique
+  prefix      String      // First 8 characters for display
+  permissions String      // JSON string of permissions
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  status      ApiKeyStatus @default(ACTIVE)
+  userId      String
+  tenantId    String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  // Relations
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant      Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  usageRecords UsageRecord[]
+  
+  @@map("api_keys")
+}
+
+// Session model for user sessions
+model Session {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  userId       String
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  
+  // Relations
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("sessions")
+}
+
+// Usage tracking for monetization
+model UsageRecord {
+  id           String   @id @default(cuid())
+  userId       String
+  tenantId     String?
+  apiKeyId     String?
+  endpoint     String   // API endpoint called
+  model        String   // AI model used
+  inputTokens  Int?
+  outputTokens Int?
+  processingTimeMs Int
+  cost         Float    // Cost in USD
+  timestamp    DateTime @default(now())
+  
+  // Relations
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant       Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  apiKey       ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  
+  @@map("usage_records")
+}
+
+// Subscription/Billing model
+model Subscription {
+  id              String           @id @default(cuid())
+  tenantId        String
+  plan            PricingPlan
+  status          SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  trialEnd        DateTime?
+  canceledAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  
+  // Relations
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@map("subscriptions")
+}
+
+// Invoice model for billing
+model Invoice {
+  id              String   @id @default(cuid())
+  tenantId        String
+  number          String   @unique
+  amount          Float
+  currency        String   @default("USD")
+  status          InvoiceStatus @default(DRAFT)
+  dueDate         DateTime
+  paidAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@map("invoices")
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum TenantStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PROVISIONING
+}
+
+enum ApiKeyStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum PricingPlan {
+  FREE
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  EXPIRED
+  PAST_DUE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING
+  PAID
+  OVERDUE
+  CANCELED
+}

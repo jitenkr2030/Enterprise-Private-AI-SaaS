@@ -1,0 +1,23 @@
+{{/* MPE Private-AI SaaS Platform - Pod Disruption Budget Template */}}
+{{- if .Values.podDisruptionBudget.enabled -}}
+{{- $fullName := include "mpe-private-ai.fullname" . -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullName }}-{{ .Values.component }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mpe-private-ai.labels" . | nindent 4 }}
+    app.kubernetes.io/component: {{ .Values.component }}
+spec:
+  {{- if .Values.podDisruptionBudget.minAvailable }}
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  {{- end }}
+  {{- if .Values.podDisruptionBudget.maxUnavailable }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "mpe-private-ai.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: {{ .Values.component }}
+{{- end }}
